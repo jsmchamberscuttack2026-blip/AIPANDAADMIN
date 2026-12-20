@@ -14,7 +14,28 @@ const S = {
   careers: [],
   payments: [],
   settings: null,
+  theme: localStorage.getItem('pandaox_admin_theme') || 'dark',
+  syncTimer: null,
+  syncBusy: false,
+  lastSyncStamp: '',
 };
+
+/* ---------- Theme (Light / Dark) ---------- */
+function applyAdminTheme(theme) {
+  const next = theme === 'light' ? 'light' : 'dark';
+  S.theme = next;
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('pandaox_admin_theme', next);
+  const label = next === 'light' ? '☾ Dark' : '☀ Light';
+  if ($('themeToggleBtn')) $('themeToggleBtn').textContent = label;
+  if ($('loginThemeBtn')) $('loginThemeBtn').textContent = label;
+}
+function toggleAdminTheme() {
+  applyAdminTheme(S.theme === 'light' ? 'dark' : 'light');
+}
+applyAdminTheme(S.theme);
+if ($('themeToggleBtn')) $('themeToggleBtn').onclick = toggleAdminTheme;
+if ($('loginThemeBtn')) $('loginThemeBtn').onclick = toggleAdminTheme;
 
 function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -125,6 +146,7 @@ function setApiBase(url) {
 }
 
 function clearAdminSession(msg) {
+  stopAdminSync();
   localStorage.removeItem('pandaox_admin_token');
   S.token = null;
   $('adminApp').hidden = true;
@@ -143,6 +165,7 @@ async function showAdmin(email) {
   }
   await checkHealth();
   await loadAllData();
+  startAdminSync();
 }
 
 /* ---------- Auth ---------- */
@@ -226,13 +249,15 @@ async function checkHealth() {
   }
 }
 
-/* ---------- Load All ---------- */
-async function loadAllData() {
+/* ---------- Load All & Real-Time 2s Sync ---------- */
+async function loadAllData(opts = {}) {
+  const preserveInputs = !!opts.preserveInputs;
   try {
     // Fetch sequentially to stay rock-solid across TLS connection pools (including macOS LibreSSL).
     const ov = await api('/api/admin/overview');
     S.settings = ov.settings;
     renderOverview(ov);
+    renderMaintenanceUI(preserveInputs);
 
     const users = await api('/api/admin/users');
     S.users = users.users || [];
@@ -246,18 +271,75 @@ async function loadAllData() {
     S.payments = payments.payments || [];
     renderPaymentFormOptions();
     renderPayments();
-    renderSettingsForm();
-
-    const careers = await api('/api/admin/careers');
-    S.careers = careers.careers || [];
-    renderCareers();
+    if (!preserveInputs) renderSettingsForm();
+    else renderSettingsCheckboxesOnly();
 
     const resumes = await api('/api/admin/resumes');
     renderResumes(resumes.resumes || []);
   } catch (err) {
-    toast(err.message, 'error');
+    if (!opts.silent) toast(err.message, 'error');
   }
 }
+
+function stopAdminSync() {
+  if (S.syncTimer) {
+    clearInterval(S.syncTimer);
+    S.syncTimer = null;
+  }
+  S.lastSyncStamp = '';
+}
+
+async function adminSyncTick() {
+  if (!S.token || S.syncBusy || document.visibilityState === 'hidden') return;
+  S.syncBusy = true;
+  try {
+    const d = await api('/api/admin/sync');
+    const stamp = [
+      d.sync_version,
+      d.maintenance_mode,
+      d.maintenance_message,
+      d.users_count,
+      d.online_users,
+      d.chats_count,
+      d.resumes_count,
+      d.payments_count,
+      d.careers_count,
+      d.plans_count,
+      d.latest_user_at || '',
+      d.latest_chat_at || '',
+      d.latest_resume_at || '',
+      d.latest_payment_at || '',
+    ].join('|');
+
+    if ($('liveSyncPill')) {
+      $('liveSyncPill').className = 'pill accent';
+      $('liveSyncPill').textContent = '● Live Sync';
+    }
+
+    if (S.lastSyncStamp && S.lastSyncStamp !== stamp) {
+      // Another device or admin tab changed data — refresh sequentially without overwriting active text inputs!
+      await loadAllData({ preserveInputs: true, silent: true });
+    }
+    S.lastSyncStamp = stamp;
+  } catch {
+    if ($('liveSyncPill')) {
+      $('liveSyncPill').className = 'pill warn';
+      $('liveSyncPill').textContent = '● Reconnecting…';
+    }
+  } finally {
+    S.syncBusy = false;
+  }
+}
+
+function startAdminSync() {
+  stopAdminSync();
+  adminSyncTick();
+  S.syncTimer = setInterval(adminSyncTick, 2000);
+}
+window.addEventListener('focus', () => { if (S.token) adminSyncTick(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.token) adminSyncTick();
+});
 
 /* ---------- Overview ---------- */
 function renderOverview(ov) {
@@ -267,7 +349,7 @@ function renderOverview(ov) {
     { label: 'Total Storage', val: fmtBytes(k.total_storage_bytes), sub: `${k.total_chats} chats · ${k.total_resumes} resumes` },
     { label: 'Conversations Today', val: k.messages_today, sub: `${k.total_messages} total messages` },
     { label: 'Recorded Revenue', val: fmtMoney(k.total_revenue, 'INR'), sub: `${k.active_plans} active plans` },
-    { label: 'Career Roles', val: k.total_careers, sub: 'Advisor knowledge base' },
+    { label: 'Career Roles', val: 'AI-Powered', sub: 'Calculated automatically per role & skills' },
   ];
   $('kpiGrid').innerHTML = kpis.map(x => `
     <div class="kpi-card">
@@ -281,7 +363,11 @@ function renderOverview(ov) {
   const toggleDefs = [
     { key: 'billing_enabled', label: 'Billing Page & Plans', sub: 'Visible on public user sidebar' },
     { key: 'resume_enabled', label: 'Create Your Resume', sub: 'AI Resume Builder feature' },
-    { key: 'career_advisor_enabled', label: 'Career & Skill Advisor', sub: 'Smart Career Path Knowledge Advisor' },
+    { key: 'career_advisor_enabled', label: 'Career & Skill Advisor', sub: 'AI-generated role & skill gap analysis (admin sets limits)' },
+    { key: 'study_planner_enabled', label: 'Study Planner', sub: '12-hour AM/PM study reminders (5 min before)' },
+    { key: 'ppt_maker_enabled', label: 'AI PPT Maker', sub: 'Editable PPTX generator (5–30 slides)' },
+    { key: 'docs_maker_enabled', label: 'AI Docs Maker', sub: 'DOCX / PDF / TXT rich editor' },
+    { key: 'qa_convert_enabled', label: 'Q&A Convert to Document', sub: 'Plan-based DOCX/PDF conversion master switch' },
   ];
   const tList = $('quickToggles');
   tList.innerHTML = '';
@@ -335,7 +421,7 @@ function renderUsers() {
   tbody.innerHTML = '';
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="muted">No users found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="muted">No users found.</td></tr>';
     return;
   }
 
@@ -344,12 +430,31 @@ function renderUsers() {
     const payClass = u.payment_status === 'paid' ? 'good' : (u.payment_status === 'pending' ? 'warn' : (u.payment_status === 'failed' || u.payment_status === 'expired' ? 'bad' : ''));
     const statusPill = u.status === 'suspended' ? '<span class="pill bad">Suspended</span>' : '<span class="pill good">Active</span>';
     const onlinePill = u.is_online ? '<span class="pill accent">Online</span>' : '<span class="pill">Offline</span>';
+    const dcUsed = u.doc_conversions_used || 0;
+    const dcCustom = u.doc_convert_override !== null && u.doc_convert_override !== undefined;
+    let dcCell = '';
+    if (!u.doc_convert_enabled || u.doc_convert_limit === 0) {
+      dcCell = `<span class="pill bad">Off</span>${dcCustom ? ' <span class="pill accent">custom</span>' : ''}<div class="muted small">${dcUsed} used</div>`;
+    } else if (u.doc_convert_limit === -1) {
+      dcCell = `<span class="pill good">∞ Unlimited</span>${dcCustom ? ' <span class="pill accent">custom</span>' : ''}<div class="muted small">${dcUsed} used</div>`;
+    } else {
+      const rem = Math.max(0, u.doc_convert_limit - dcUsed);
+      dcCell = `<span class="pill ${rem > 0 ? 'good' : 'warn'}">${dcUsed} / ${u.doc_convert_limit}</span>${dcCustom ? ' <span class="pill accent">custom</span>' : ''}<div class="muted small">${rem} left</div>`;
+    }
+    const fmtLim = (used, lim, ov) => {
+      const tag = (ov !== null && ov !== undefined) ? '*' : '';
+      if (lim === -1) return `${used}/∞${tag}`;
+      if (lim === 0) return `Off${tag}`;
+      return `${used}/${lim}${tag}`;
+    };
+    const studioSummary = `<div class="muted small">PPT ${fmtLim(u.ppt_used || 0, u.ppt_limit ?? 5, u.ppt_limit_override)} · Docs ${fmtLim(u.docs_used || 0, u.docs_limit ?? 10, u.docs_limit_override)} · Career ${fmtLim(u.career_used || 0, u.career_limit ?? 10, u.career_limit_override)}</div>`;
     tr.innerHTML = `
       <td><strong>${esc(u.name || 'Unnamed')}</strong><div class="muted small">${esc(u.email)} · ${esc(u.auth_provider)}</div></td>
       <td>${statusPill} ${onlinePill}</td>
       <td><span class="pill">${esc(u.plan_slug)}</span> <span class="pill ${payClass}">${esc(u.payment_status)}</span></td>
       <td>${u.is_unlimited ? '<span class="pill good">∞ Unlimited</span><div class="muted small">' + u.used_today + ' used today</div>' : `${u.used_today} / <strong>${u.effective_daily_limit}</strong>${u.daily_limit_override !== null && u.daily_limit_override !== undefined ? ' <span class="pill accent">custom</span>' : ''}`}</td>
-      <td>${u.chats_count} / ${u.messages_count}<div class="muted small">${u.resumes_count} resume(s)</div></td>
+      <td>${dcCell}${studioSummary}</td>
+      <td>${u.chats_count} / ${u.messages_count}<div class="muted small">${u.resumes_count} resume(s) · ${u.study_plans_count || 0} study</div>${u.study_weekly_bypass ? '<span class="pill accent">Weekly Bypass</span>' : ''}</td>
       <td><strong>${esc(fmtBytes(u.storage_bytes))}</strong><div class="muted small">chats ${esc(fmtBytes(u.chat_storage_bytes))}</div></td>
       <td class="small muted">${esc(fmtDate(u.last_logout_at))}</td>
       <td><div class="action-cell"></div></td>
@@ -357,6 +462,11 @@ function renderUsers() {
     const cell = tr.querySelector('.action-cell');
     const editBtn = Object.assign(document.createElement('button'), { className: 'btn sm', textContent: 'Edit' });
     editBtn.onclick = () => openEditUserModal(u);
+    const docBtn = Object.assign(document.createElement('button'), {
+      className: 'btn sm primary',
+      textContent: 'Studio & Doc Limits',
+    });
+    docBtn.onclick = () => openDocConvertModal(u);
     const unlimBtn = Object.assign(document.createElement('button'), {
       className: 'btn sm' + (u.is_unlimited ? '' : ' primary'),
       textContent: u.is_unlimited ? 'Set Limited' : 'Set Unlimited',
@@ -396,8 +506,73 @@ function renderUsers() {
         return true;
       },
     });
-    cell.append(editBtn, unlimBtn, outBtn, delBtn);
+    cell.append(editBtn, docBtn, unlimBtn, outBtn, delBtn);
     tbody.appendChild(tr);
+  });
+}
+
+function openDocConvertModal(u) {
+  const modeOf = ov => (ov === null || ov === undefined) ? 'default' : (ov === -1 ? 'unlimited' : (ov === 0 ? 'off' : 'fixed'));
+  const numOf = (ov, eff, fb) => (typeof ov === 'number' && ov > 0) ? ov : (typeof eff === 'number' && eff > 0 ? eff : fb);
+
+  const fields = [
+    { id: 'dc', key: 'doc_convert_override', label: 'Q&A → DOCX/PDF Convert', defLabel: `Plan Default (${u.plan_slug})`, used: u.doc_conversions_used || 0, ov: u.doc_convert_override, eff: u.doc_convert_limit, fb: 10 },
+    { id: 'ppt', key: 'ppt_limit_override', label: 'AI PPT Maker', defLabel: 'Global Default', used: u.ppt_used || 0, ov: u.ppt_limit_override, eff: u.ppt_limit, fb: 5 },
+    { id: 'docs', key: 'docs_limit_override', label: 'AI Docs Maker', defLabel: 'Global Default', used: u.docs_used || 0, ov: u.docs_limit_override, eff: u.docs_limit, fb: 10 },
+    { id: 'cr', key: 'career_limit_override', label: 'Career & Skill Advisor', defLabel: `Plan Default (${u.plan_slug})`, used: u.career_used || 0, ov: u.career_limit_override, eff: u.career_limit, fb: 10 },
+  ];
+
+  const form = document.createElement('div');
+  form.className = 'form-stack';
+  form.innerHTML = `<p class="muted small" style="margin:0">Set individual limits or <strong>Unlimited (∞)</strong> for <strong>${esc(u.email)}</strong>. Choosing <em>Default</em> follows the global/plan setting.</p>` +
+    fields.map(f => {
+      const m = modeOf(f.ov);
+      const n = numOf(f.ov, f.eff, f.fb);
+      return `
+        <div class="item-card" style="padding:.7rem .8rem;gap:.45rem">
+          <label><strong>${esc(f.label)}</strong> <span class="muted small">(used: ${f.used})</span>
+            <select id="limMode_${f.id}">
+              <option value="default" ${m === 'default' ? 'selected' : ''}>Use ${esc(f.defLabel)}</option>
+              <option value="off" ${m === 'off' ? 'selected' : ''}>Off (Disabled)</option>
+              <option value="fixed" ${m === 'fixed' ? 'selected' : ''}>Fixed Limit</option>
+              <option value="unlimited" ${m === 'unlimited' ? 'selected' : ''}>Unlimited (∞)</option>
+            </select>
+          </label>
+          <label id="limNumWrap_${f.id}" ${m === 'fixed' ? '' : 'hidden'}>Max Allowed
+            <input id="limNum_${f.id}" type="number" min="1" value="${n}">
+          </label>
+        </div>
+      `;
+    }).join('');
+
+  fields.forEach(f => {
+    const sel = form.querySelector(`#limMode_${f.id}`);
+    const wrap = form.querySelector(`#limNumWrap_${f.id}`);
+    sel.onchange = () => { wrap.hidden = sel.value !== 'fixed'; };
+  });
+
+  openModal({
+    title: `Studio & Doc Limits — ${u.name || u.email}`,
+    contentEl: form,
+    confirmText: 'Save All Limits',
+    onConfirm: async () => {
+      const payload = {};
+      for (const f of fields) {
+        const mode = form.querySelector(`#limMode_${f.id}`).value;
+        if (mode === 'default') payload[f.key] = null;
+        else if (mode === 'off') payload[f.key] = 0;
+        else if (mode === 'unlimited') payload[f.key] = -1;
+        else {
+          const n = parseInt(form.querySelector(`#limNum_${f.id}`).value, 10);
+          if (!Number.isFinite(n) || n < 1) throw new Error(`Enter a valid limit (≥ 1) for ${f.label}.`);
+          payload[f.key] = n;
+        }
+      }
+      await api(`/api/admin/users/${u.id}`, 'PATCH', payload);
+      toast(`Limits updated for ${u.email}!`, 'success');
+      await loadAllData();
+      return true;
+    },
   });
 }
 
@@ -405,15 +580,33 @@ function openEditUserModal(u) {
   const form = document.createElement('div');
   form.className = 'form-stack';
   const planOptions = S.plans.map(p => `<option value="${esc(p.slug)}" ${u.plan_slug === p.slug ? 'selected' : ''}>${esc(p.name)} (${p.daily_limit}/day)</option>`).join('');
+  const ov = u.doc_convert_override;
+  const initDcMode = (ov === null || ov === undefined) ? 'plan' : (ov === -1 ? 'unlimited' : (ov === 0 ? 'off' : 'fixed'));
+  const initDcNum = (typeof ov === 'number' && ov > 0) ? ov : (u.doc_convert_limit > 0 ? u.doc_convert_limit : 10);
   form.innerHTML = `
     <label>Name<input id="euName" value="${esc(u.name)}"></label>
     <label class="switch-row">
       <span><strong>Unlimited Access (∞)</strong><br><small class="muted">No daily limit and no 2-question-per-chat limit.</small></span>
       <input type="checkbox" id="euUnlimited" ${u.is_unlimited ? 'checked' : ''}>
     </label>
+    <label class="switch-row">
+      <span><strong>Weekly Study Planner Bypass</strong><br><small class="muted">Allow All-Days Weekly Study Plans without a paid subscription.</small></span>
+      <input type="checkbox" id="euStudyBypass" ${u.study_weekly_bypass ? 'checked' : ''}>
+    </label>
     <label>Plan<select id="euPlan">${planOptions || `<option value="${esc(u.plan_slug)}">${esc(u.plan_slug)}</option>`}</select></label>
     <label>Custom Daily Conversation Limit (leave blank to use plan default)
       <input id="euLimit" type="number" min="0" placeholder="Plan default (${u.is_unlimited ? 'Unlimited' : u.effective_daily_limit})" value="${u.daily_limit_override ?? ''}">
+    </label>
+    <label>Q&amp;A → Document Conversion Access (used: ${u.doc_conversions_used || 0})
+      <select id="euDocConvMode">
+        <option value="plan" ${initDcMode === 'plan' ? 'selected' : ''}>Use Plan Default</option>
+        <option value="off" ${initDcMode === 'off' ? 'selected' : ''}>Off (Disabled)</option>
+        <option value="fixed" ${initDcMode === 'fixed' ? 'selected' : ''}>Fixed Limit</option>
+        <option value="unlimited" ${initDcMode === 'unlimited' ? 'selected' : ''}>Unlimited (∞)</option>
+      </select>
+    </label>
+    <label id="euDocConvNumWrap" ${initDcMode === 'fixed' ? '' : 'hidden'}>Document Conversion Limit
+      <input id="euDocConvNum" type="number" min="1" value="${initDcNum}">
     </label>
     <label>Payment Status
       <select id="euPay">
@@ -430,18 +623,31 @@ function openEditUserModal(u) {
       <input id="euExp" type="date" value="${u.plan_expires_at ? esc(String(u.plan_expires_at).slice(0, 10)) : ''}">
     </label>
   `;
+  const dcModeEl = form.querySelector('#euDocConvMode');
+  const dcNumWrap = form.querySelector('#euDocConvNumWrap');
+  dcModeEl.onchange = () => { dcNumWrap.hidden = dcModeEl.value !== 'fixed'; };
   openModal({
     title: `Edit ${u.email}`,
     contentEl: form,
     confirmText: 'Update User',
     onConfirm: async () => {
       const limitVal = form.querySelector('#euLimit').value.trim();
+      let docConvOverride = null;
+      if (dcModeEl.value === 'off') docConvOverride = 0;
+      else if (dcModeEl.value === 'unlimited') docConvOverride = -1;
+      else if (dcModeEl.value === 'fixed') {
+        const n = parseInt(form.querySelector('#euDocConvNum').value, 10);
+        if (!Number.isFinite(n) || n < 1) throw new Error('Enter a conversion limit of at least 1.');
+        docConvOverride = n;
+      }
       const expVal = form.querySelector('#euExp').value;
       await api(`/api/admin/users/${u.id}`, 'PATCH', {
         name: form.querySelector('#euName').value.trim(),
         is_unlimited: form.querySelector('#euUnlimited').checked,
+        study_weekly_bypass: form.querySelector('#euStudyBypass').checked,
         plan_slug: form.querySelector('#euPlan').value,
         daily_limit_override: limitVal === '' ? null : Number(limitVal),
+        doc_convert_override: docConvOverride,
         payment_status: form.querySelector('#euPay').value,
         status: form.querySelector('#euStatus').value,
         plan_expires_at: expVal ? new Date(expVal + 'T23:59:59Z').toISOString() : null,
@@ -466,7 +672,11 @@ function renderPlans() {
         <span class="pill ${p.active ? 'good' : 'warn'}">${p.active ? 'Active' : 'Hidden'}</span>
       </div>
       <div><strong>${esc(fmtMoney(p.price, p.currency))}</strong> <span class="muted small">/ ${esc(p.cycle)}</span></div>
-      <div class="pill accent">${p.daily_limit} conversations / day</div>
+      <div class="chip-wrap">
+        <span class="pill accent">${p.daily_limit} chats / day</span>
+        <span class="pill ${p.doc_convert_enabled && p.doc_convert_limit !== 0 ? 'good' : 'bad'}">Doc Convert: ${!p.doc_convert_enabled || p.doc_convert_limit === 0 ? 'Off' : (p.doc_convert_limit === -1 ? '∞ Unlimited' : p.doc_convert_limit + ' max')}</span>
+        <span class="pill ${(p.career_limit ?? 10) !== 0 ? 'good' : 'bad'}">Career: ${(p.career_limit ?? 10) === -1 ? '∞ Unlimited' : ((p.career_limit ?? 10) === 0 ? 'Off' : (p.career_limit ?? 10) + ' max')}</span>
+      </div>
       <p class="muted small" style="margin:0">${esc(p.description)}</p>
       <div class="chip-wrap">${(p.features || []).map(f => `<span class="chip">${esc(f)}</span>`).join('')}</div>
       <div class="action-cell" style="margin-top:.3rem"></div>
@@ -503,7 +713,13 @@ function openPlanModal(plan = null) {
       <label>Currency<input id="plCurrency" value="${esc(plan?.currency || 'INR')}"></label>
       <label>Cycle<input id="plCycle" value="${esc(plan?.cycle || 'month')}"></label>
       <label>Daily Conversation Limit<input id="plLimit" type="number" min="0" value="${plan?.daily_limit ?? 100}"></label>
+      <label>Q&amp;A Doc Conversion Limit (-1 = Unlimited, 0 = Off)<input id="plDocConvLimit" type="number" min="-1" value="${plan?.doc_convert_limit ?? 0}"></label>
+      <label>Career Advisor Limit (-1 = Unlimited, 0 = Off)<input id="plCareerLimit" type="number" min="-1" value="${plan?.career_limit ?? 10}"></label>
     </div>
+    <label class="switch-row">
+      <span><strong>Allow Q&amp;A → DOCX/PDF Conversion</strong><br><small class="muted">Let users on this plan use "Convert to Document" (never restricts normal chat Q&amp;A).</small></span>
+      <input type="checkbox" id="plDocConvEnabled" ${(plan?.doc_convert_enabled ?? false) ? 'checked' : ''}>
+    </label>
     <label>Description<textarea id="plDesc" rows="2">${esc(plan?.description || '')}</textarea></label>
     <label>Features (one per line or comma-separated)<textarea id="plFeatures" rows="3">${esc((plan?.features || []).join('\n'))}</textarea></label>
     <label class="switch-row"><span>Visible on public Billing page</span><input type="checkbox" id="plActive" ${(plan?.active ?? true) ? 'checked' : ''}></label>
@@ -520,6 +736,9 @@ function openPlanModal(plan = null) {
         currency: form.querySelector('#plCurrency').value.trim() || 'INR',
         cycle: form.querySelector('#plCycle').value.trim() || 'month',
         daily_limit: Number(form.querySelector('#plLimit').value || 0),
+        doc_convert_enabled: form.querySelector('#plDocConvEnabled').checked,
+        doc_convert_limit: Number(form.querySelector('#plDocConvLimit').value ?? 0),
+        career_limit: Number(form.querySelector('#plCareerLimit').value ?? 10),
         description: form.querySelector('#plDesc').value.trim(),
         features: form.querySelector('#plFeatures').value,
         active: form.querySelector('#plActive').checked,
@@ -607,13 +826,102 @@ function renderPayments() {
   });
 }
 
-/* ---------- Feature Controls ---------- */
-function renderSettingsForm() {
+/* ---------- Maintenance Mode (Website / App ON & OFF) ---------- */
+function renderMaintenanceUI(preserveInputs = false) {
   if (!S.settings) return;
+  const isOff = !!S.settings.maintenance_mode;
+  const msg = S.settings.maintenance_message || 'We are currently performing scheduled maintenance and repairs. Please check back shortly.';
+
+  if ($('maintCard')) $('maintCard').classList.toggle('is-off', isOff);
+  if ($('maintStatusBadge')) {
+    $('maintStatusBadge').className = 'pill ' + (isOff ? 'bad' : 'good');
+    $('maintStatusBadge').textContent = isOff ? '● Maintenance ON (App OFF)' : '● Website LIVE';
+  }
+  if ($('siteStatusPill')) {
+    $('siteStatusPill').className = 'pill ' + (isOff ? 'bad' : 'good');
+    $('siteStatusPill').textContent = isOff ? '● App OFF (Repair)' : '● Site Live';
+  }
+  if ($('maintToggleBtn')) {
+    $('maintToggleBtn').className = 'btn ' + (isOff ? 'good' : 'danger');
+    $('maintToggleBtn').textContent = isOff ? 'Turn Website ON (Live)' : 'Turn Website OFF';
+  }
+  if ($('maintMsgInput') && (!preserveInputs || document.activeElement !== $('maintMsgInput'))) {
+    $('maintMsgInput').value = msg;
+  }
+}
+
+if ($('maintToggleBtn')) {
+  $('maintToggleBtn').onclick = () => {
+    const currentlyOff = !!(S.settings && S.settings.maintenance_mode);
+    const nextOff = !currentlyOff;
+    const msgText = ($('maintMsgInput')?.value || '').trim();
+    openModal({
+      title: nextOff ? 'Turn Website & App OFF?' : 'Bring Website & App Back Live?',
+      contentEl: nextOff
+        ? 'All open user devices will switch to the PANDAOX Under Maintenance screen within 2 seconds showing your custom message.'
+        : 'The maintenance screen will disappear automatically on all user devices within 2 seconds.',
+      confirmText: nextOff ? 'Turn OFF Now' : 'Turn ON Now',
+      danger: nextOff,
+      onConfirm: async () => {
+        const res = await api('/api/admin/settings', 'PUT', {
+          maintenance_mode: nextOff,
+          maintenance_message: msgText || (S.settings?.maintenance_message || ''),
+        });
+        S.settings = res.settings;
+        renderMaintenanceUI(false);
+        renderSettingsForm();
+        toast(nextOff ? 'Website turned OFF — maintenance screen is now live!' : 'Website is now back LIVE!', 'success');
+        return true;
+      },
+    });
+  };
+}
+
+if ($('saveMaintMsgBtn')) {
+  $('saveMaintMsgBtn').onclick = async () => {
+    const msgText = ($('maintMsgInput')?.value || '').trim();
+    try {
+      const res = await api('/api/admin/settings', 'PUT', { maintenance_message: msgText });
+      S.settings = res.settings;
+      renderMaintenanceUI(false);
+      renderSettingsForm();
+      toast('Maintenance message updated across all devices!', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+}
+
+/* ---------- Feature Controls ---------- */
+function renderSettingsCheckboxesOnly() {
+  if (!S.settings) return;
+  if ($('setMaintenance')) $('setMaintenance').checked = !!S.settings.maintenance_mode;
   $('setBilling').checked = !!S.settings.billing_enabled;
   $('setResume').checked = !!S.settings.resume_enabled;
   $('setCareer').checked = !!S.settings.career_advisor_enabled;
+  if ($('setStudy')) $('setStudy').checked = !!S.settings.study_planner_enabled;
+  if ($('setPpt')) $('setPpt').checked = S.settings.ppt_maker_enabled !== false;
+  if ($('setDocs')) $('setDocs').checked = S.settings.docs_maker_enabled !== false;
+  if ($('setQaConvert')) $('setQaConvert').checked = S.settings.qa_convert_enabled !== false;
+  if ($('setRequirePolicies')) $('setRequirePolicies').checked = S.settings.require_policy_acceptance !== false;
+}
+
+function renderSettingsForm() {
+  if (!S.settings) return;
+  renderSettingsCheckboxesOnly();
+  if ($('setMaintMsg') && document.activeElement !== $('setMaintMsg')) {
+    $('setMaintMsg').value = S.settings.maintenance_message || '';
+  }
+  if ($('setPrivacyPolicy') && document.activeElement !== $('setPrivacyPolicy')) {
+    $('setPrivacyPolicy').value = S.settings.privacy_policy || '';
+  }
+  if ($('setTermsPolicy') && document.activeElement !== $('setTermsPolicy')) {
+    $('setTermsPolicy').value = S.settings.terms_policy || '';
+  }
   $('setDailyLimit').value = S.settings.default_daily_limit ?? 20;
+  if ($('setPptLimit')) $('setPptLimit').value = S.settings.ppt_default_limit ?? 5;
+  if ($('setDocsLimit')) $('setDocsLimit').value = S.settings.docs_default_limit ?? 10;
+  if ($('setCareerLimit')) $('setCareerLimit').value = S.settings.career_default_limit ?? 10;
   $('setBillingNotice').value = S.settings.billing_notice || '';
   $('setResumeInstr').value = S.settings.resume_instructions || '';
 }
@@ -622,15 +930,25 @@ $('settingsForm').onsubmit = async e => {
   e.preventDefault();
   try {
     const res = await api('/api/admin/settings', 'PUT', {
+      maintenance_mode: $('setMaintenance') ? $('setMaintenance').checked : false,
+      maintenance_message: $('setMaintMsg') ? $('setMaintMsg').value.trim() : '',
       billing_enabled: $('setBilling').checked,
       resume_enabled: $('setResume').checked,
       career_advisor_enabled: $('setCareer').checked,
+      study_planner_enabled: $('setStudy') ? $('setStudy').checked : true,
+      ppt_maker_enabled: $('setPpt') ? $('setPpt').checked : true,
+      docs_maker_enabled: $('setDocs') ? $('setDocs').checked : true,
+      qa_convert_enabled: $('setQaConvert') ? $('setQaConvert').checked : true,
       default_daily_limit: Number($('setDailyLimit').value || 20),
+      ppt_default_limit: $('setPptLimit') ? Number($('setPptLimit').value) : 5,
+      docs_default_limit: $('setDocsLimit') ? Number($('setDocsLimit').value) : 10,
+      career_default_limit: $('setCareerLimit') ? Number($('setCareerLimit').value) : 10,
       billing_notice: $('setBillingNotice').value.trim(),
       resume_instructions: $('setResumeInstr').value.trim(),
     });
     S.settings = res.settings;
-    toast('Feature controls saved and applied live!', 'success');
+    renderMaintenanceUI(false);
+    toast('Feature controls saved and synced live!', 'success');
     loadAllData();
   } catch (err) {
     toast(err.message, 'error');
@@ -713,7 +1031,7 @@ function openCareerModal(career = null) {
     },
   });
 }
-$('addCareerBtn').onclick = () => openCareerModal(null);
+if ($('addCareerBtn')) $('addCareerBtn').onclick = () => openCareerModal(null);
 
 /* ---------- Resumes ---------- */
 function renderResumes(list) {
@@ -759,6 +1077,28 @@ $('saveApiBaseBtn').onclick = () => {
   toast('Backend API URL saved.', 'success');
 };
 $('testHealthBtn').onclick = checkHealth;
+
+if ($('policySettingsForm')) {
+  $('policySettingsForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('savePoliciesBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api('/api/admin/settings', 'PUT', {
+        require_policy_acceptance: $('setRequirePolicies').checked,
+        privacy_policy: $('setPrivacyPolicy').value.trim(),
+        terms_policy: $('setTermsPolicy').value.trim(),
+      });
+      S.settings = res.settings;
+      renderSettingsForm();
+      toast('Privacy Policy & Terms saved and synced live!', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+}
 
 /* ---------- Boot ---------- */
 (async () => {

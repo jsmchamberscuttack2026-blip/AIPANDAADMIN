@@ -7,12 +7,13 @@
 <link rel="icon" type="image/jpeg" href="logo.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 
 <!-- Admin Sign-In -->
 <div id="loginView" class="login-wrap" hidden>
+  <button type="button" class="btn theme-float" id="loginThemeBtn" title="Toggle light/dark mode">☀ Light</button>
   <form id="loginForm" class="login-card" novalidate>
     <div class="brand-center">
       <img src="logo.jpg" alt="PANDAOX" class="logo-lg">
@@ -48,7 +49,6 @@
       <button type="button" class="nav-btn" data-tab="users">Users &amp; Storage</button>
       <button type="button" class="nav-btn" data-tab="billing">Billing &amp; Payments</button>
       <button type="button" class="nav-btn" data-tab="controls">Feature Controls</button>
-      <button type="button" class="nav-btn" data-tab="careers">Career &amp; Skills</button>
       <button type="button" class="nav-btn" data-tab="resumes">Resumes</button>
       <button type="button" class="nav-btn" data-tab="settings">Settings</button>
     </nav>
@@ -64,6 +64,9 @@
       <button type="button" class="menu-btn" id="menuBtn" aria-label="Menu">☰</button>
       <h2 id="pageTitle">Overview</h2>
       <div class="topbar-actions">
+        <span id="siteStatusPill" class="pill good">● Site Live</span>
+        <span id="liveSyncPill" class="pill accent" title="Real-time 2-second sync active">● Live Sync</span>
+        <button type="button" class="btn" id="themeToggleBtn" title="Switch Light / Dark mode">☀ Light</button>
         <a id="openPublicAppLink" class="btn" href="https://aiagent-is2z.onrender.com" target="_blank" rel="noopener noreferrer">Open Public App ↗</a>
         <span id="healthBadge" class="pill">Checking API…</span>
         <button type="button" class="btn" id="refreshBtn">Refresh</button>
@@ -73,6 +76,22 @@
     <div class="view-body">
       <!-- Overview -->
       <section id="tab-overview" class="tab-panel">
+        <div class="card maint-banner" id="maintCard">
+          <div class="card-head">
+            <div>
+              <h3 style="display:flex;align-items:center;gap:.55rem;flex-wrap:wrap">
+                Website &amp; App Power Control
+                <span id="maintStatusBadge" class="pill good">● Website LIVE</span>
+              </h3>
+              <p class="muted small" style="margin:.25rem 0 0">Turn the main PANDAOX website/app OFF anytime. While OFF, visitors see the PANDAOX logo, under-repair notice, and your custom English message below (syncs within 2 seconds).</p>
+            </div>
+            <button type="button" class="btn danger" id="maintToggleBtn">Turn Website OFF</button>
+          </div>
+          <div class="maint-msg-row">
+            <input id="maintMsgInput" type="text" maxlength="500" placeholder="Example: We are fixing a technical issue and will be back in about 30 minutes.">
+            <button type="button" class="btn primary" id="saveMaintMsgBtn">Save Message</button>
+          </div>
+        </div>
         <div id="kpiGrid" class="kpi-grid"></div>
         <div class="grid-2">
           <div class="card">
@@ -101,6 +120,7 @@
                   <th>Status</th>
                   <th>Plan / Payment</th>
                   <th>Daily Limit</th>
+                  <th>Doc Convert</th>
                   <th>Chats / Msgs</th>
                   <th>Storage</th>
                   <th>Last Logout</th>
@@ -187,7 +207,14 @@
       <section id="tab-controls" class="tab-panel" hidden>
         <form id="settingsForm" class="card form-stack">
           <h3>Public App Feature Visibility</h3>
-          <p class="muted small">Changes take effect immediately on the PANDAOX public user app.</p>
+          <p class="muted small">Changes sync across all open devices within 2 seconds.</p>
+          <label class="switch-row">
+            <span><strong>Maintenance Mode (Turn Website / App OFF)</strong><br><small class="muted">Show PANDAOX logo, under repair notice, and custom English ETA message on the main website.</small></span>
+            <input type="checkbox" id="setMaintenance">
+          </label>
+          <label>Maintenance / Repair Message (shown on main website when OFF)
+            <textarea id="setMaintMsg" rows="2" maxlength="500" placeholder="We are currently repairing the app and will be back in 30 minutes."></textarea>
+          </label>
           <label class="switch-row">
             <span><strong>Billing Page &amp; Plans</strong><br><small class="muted">Show the Billing &amp; Usage section to users.</small></span>
             <input type="checkbox" id="setBilling">
@@ -200,9 +227,36 @@
             <span><strong>Skill Management (Smart Career Path Knowledge Advisor)</strong><br><small class="muted">Help students identify role skills, gaps, and learning roadmaps.</small></span>
             <input type="checkbox" id="setCareer">
           </label>
+          <label class="switch-row">
+            <span><strong>Study Planner</strong><br><small class="muted">Let students schedule 12-hour AM/PM study plans with 5-min reminders.</small></span>
+            <input type="checkbox" id="setStudy">
+          </label>
+          <label class="switch-row">
+            <span><strong>AI PPT Maker</strong><br><small class="muted">Allow users to generate and download editable PPTX presentations (5–30 slides).</small></span>
+            <input type="checkbox" id="setPpt">
+          </label>
+          <label class="switch-row">
+            <span><strong>AI Google Docs Maker</strong><br><small class="muted">Allow users to draft, edit, and export DOCX, PDF &amp; TXT documents.</small></span>
+            <input type="checkbox" id="setDocs">
+          </label>
+          <label class="switch-row">
+            <span><strong>Q&amp;A Convert to Document (Master Switch)</strong><br><small class="muted">Enable plan-based DOCX/PDF conversion for AI-generated Q&amp;A. Per-plan limits are configured under Billing &amp; Payments.</small></span>
+            <input type="checkbox" id="setQaConvert">
+          </label>
           <label>Default Daily Conversation Limit (for users without a plan/override)
             <input type="number" id="setDailyLimit" min="1" required>
           </label>
+          <div class="form-grid">
+            <label>AI PPT Maker Default Limit (-1 = Unlimited, 0 = Off)
+              <input type="number" id="setPptLimit" min="-1" value="5" required>
+            </label>
+            <label>AI Docs Maker Default Limit (-1 = Unlimited, 0 = Off)
+              <input type="number" id="setDocsLimit" min="-1" value="10" required>
+            </label>
+            <label>Career &amp; Skill Advisor Default Limit (-1 = Unlimited, 0 = Off)
+              <input type="number" id="setCareerLimit" min="-1" value="10" required>
+            </label>
+          </div>
           <label>Billing Page Notice
             <textarea id="setBillingNotice" rows="2"></textarea>
           </label>
@@ -211,20 +265,6 @@
           </label>
           <div><button type="submit" class="btn primary">Save Feature Controls</button></div>
         </form>
-      </section>
-
-      <!-- Smart Career Path Knowledge Advisor -->
-      <section id="tab-careers" class="tab-panel" hidden>
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3>Smart Career Path Knowledge Advisor</h3>
-              <p class="muted small" style="margin:.2rem 0 0">Manage roles, required skills, learning roadmaps, and recommended projects shown to students.</p>
-            </div>
-            <button type="button" class="btn primary" id="addCareerBtn">+ Add Career Role</button>
-          </div>
-          <div id="careersGrid" class="careers-admin-grid"></div>
-        </div>
       </section>
 
       <!-- Resumes -->
@@ -264,6 +304,24 @@
           </div>
           <pre id="healthOutput" class="code-box">Click "Test Health" to inspect backend status.</pre>
         </div>
+
+        <form id="policySettingsForm" class="card form-stack">
+          <h3>Privacy Policy &amp; Terms</h3>
+          <p class="muted small" style="margin:0">New users creating an account (via <strong>Email</strong> or <strong>Continue with Google</strong>) must read these policies and check both acceptance boxes on a full-screen gate before their account is created. Changes sync within 2 seconds.</p>
+          <label class="switch-row">
+            <span><strong>Require Policy Acceptance on Signup</strong><br><small class="muted">Block new account creation until both Privacy Policy and Terms &amp; Policies boxes are checked.</small></span>
+            <input type="checkbox" id="setRequirePolicies" checked>
+          </label>
+          <label>Privacy Policy
+            <textarea id="setPrivacyPolicy" rows="6" maxlength="12000" placeholder="Enter your Privacy Policy text here…"></textarea>
+          </label>
+          <label>Terms &amp; Policies
+            <textarea id="setTermsPolicy" rows="6" maxlength="12000" placeholder="Enter your Terms & Policies text here…"></textarea>
+          </label>
+          <div>
+            <button type="submit" class="btn primary" id="savePoliciesBtn">Save Privacy &amp; Policies</button>
+          </div>
+        </form>
       </section>
     </div>
   </main>
@@ -288,6 +346,6 @@
 <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
