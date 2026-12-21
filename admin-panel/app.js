@@ -233,6 +233,13 @@ document.querySelectorAll('.nav-btn').forEach(b => { b.onclick = () => switchTab
 $('menuBtn').onclick = () => { $('sidebar').classList.add('open'); $('scrim').classList.add('show'); };
 $('scrim').onclick = () => { $('sidebar').classList.remove('open'); $('scrim').classList.remove('show'); };
 $('refreshBtn').onclick = () => { checkHealth(); loadAllData(); toast('Dashboard refreshed.', 'success'); };
+if ($('refreshApiKeysBtn')) $('refreshApiKeysBtn').onclick = async () => {
+  try {
+    const r = await api('/api/admin/api-keys');
+    renderApiKeys(r.keys || []);
+    toast('API key telemetry refreshed.', 'success');
+  } catch (err) { toast(err.message, 'error'); }
+};
 
 /* ---------- Health ---------- */
 async function checkHealth() {
@@ -276,9 +283,66 @@ async function loadAllData(opts = {}) {
 
     const resumes = await api('/api/admin/resumes');
     renderResumes(resumes.resumes || []);
+
+    const apiKeysRes = await api('/api/admin/api-keys');
+    renderApiKeys(apiKeysRes.keys || []);
   } catch (err) {
     if (!opts.silent) toast(err.message, 'error');
   }
+}
+
+function renderApiKeys(keys) {
+  const tbody = $('apiKeysTableBody');
+  if (!tbody) return;
+  if (!keys.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="muted">No API keys configured.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = '';
+  keys.forEach(k => {
+    const tr = document.createElement('tr');
+    const cfgPill = k.configured
+      ? `<span class="pill good">Configured (${esc(k.masked_key)})</span>`
+      : `<span class="pill bad">Not Set</span>`;
+    const rl = k.rate_limit || {};
+    let limitHtml = `<span class="muted small">${esc(k.limit_type || 'App Tracked')}</span>`;
+    if (rl.limit_requests || rl.limit_tokens) {
+      limitHtml = `
+        <div class="small">
+          ${rl.limit_requests ? `<div>Req: <strong>${esc(rl.remaining_requests ?? '?')}</strong> / ${esc(rl.limit_requests)} ${rl.reset_requests ? `<span class="muted">(resets ${esc(rl.reset_requests)})</span>` : ''}</div>` : ''}
+          ${rl.limit_tokens ? `<div>Tok: <strong>${esc(rl.remaining_tokens ?? '?')}</strong> / ${esc(rl.limit_tokens)} ${rl.reset_tokens ? `<span class="muted">(resets ${esc(rl.reset_tokens)})</span>` : ''}</div>` : ''}
+        </div>
+      `;
+    }
+    const okStatus = k.last_status >= 200 && k.last_status < 400;
+    const statusPill = k.last_status
+      ? `<span class="pill ${okStatus ? 'good' : 'bad'}">HTTP ${k.last_status}</span>`
+      : `<span class="pill">Unused</span>`;
+    const errTxt = k.last_error ? `<div class="muted small" style="color:#ef4444;max-width:260px;word-break:break-word">${esc(k.last_error)}</div>` : '';
+    const modelTxt = k.last_model ? `<div class="muted small">${esc(k.last_model)}</div>` : '';
+    const timeTxt = k.last_used_at ? `<div class="muted small">${esc(fmtDate(k.last_used_at))}</div>` : '';
+
+    tr.innerHTML = `
+      <td>
+        <div><strong>${esc(k.provider)}</strong></div>
+        <div class="muted small">${esc(k.env)}</div>
+        <div style="margin-top:4px">${cfgPill}</div>
+      </td>
+      <td class="small" style="max-width:240px">${esc(k.tools)}</td>
+      <td>
+        <div><strong>${k.requests_today}</strong> today · <strong>${k.requests_total}</strong> total</div>
+        <div class="muted small">Errors: ${k.errors_today} today · ${k.rate_limits_429}× 429</div>
+      </td>
+      <td>${limitHtml}</td>
+      <td>
+        ${statusPill}
+        ${modelTxt}
+        ${timeTxt}
+        ${errTxt}
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
 }
 
 function stopAdminSync() {

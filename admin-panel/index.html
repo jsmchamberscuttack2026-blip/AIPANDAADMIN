@@ -50,6 +50,7 @@
       <button type="button" class="nav-btn" data-tab="billing">Billing &amp; Payments</button>
       <button type="button" class="nav-btn" data-tab="controls">Feature Controls</button>
       <button type="button" class="nav-btn" data-tab="resumes">Resumes</button>
+      <button type="button" class="nav-btn" data-tab="apikeys">API Keys</button>
       <button type="button" class="nav-btn" data-tab="settings">Settings</button>
     </nav>
     <div class="sidebar-footer">
@@ -304,6 +305,35 @@
         </div>
       </section>
 
+      <!-- API Keys & Provider Limits -->
+      <section id="tab-apikeys" class="tab-panel" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>API Keys &amp; Provider Limits</h3>
+              <p class="muted small" style="margin:4px 0 0">Per-key request tracking (resets daily at 12:00 AM). Groq keys show live rate-limit headers from Groq; Gemini &amp; Pollinations show app-tracked usage and HTTP 429/402 status.</p>
+            </div>
+            <button type="button" class="btn sm" id="refreshApiKeysBtn">Refresh Keys</button>
+          </div>
+          <div class="table-scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Key / Provider</th>
+                  <th>Assigned Modules</th>
+                  <th>Usage (Today / Total)</th>
+                  <th>Provider Limit / Remaining</th>
+                  <th>Last Status &amp; Model</th>
+                </tr>
+              </thead>
+              <tbody id="apiKeysTableBody">
+                <tr><td colspan="5" class="muted">Loading API key telemetry…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- Settings -->
       <section id="tab-settings" class="tab-panel" hidden>
         <div class="card form-stack">
@@ -360,6 +390,6 @@
 <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
