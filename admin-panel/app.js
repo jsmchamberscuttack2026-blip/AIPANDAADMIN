@@ -367,6 +367,8 @@ function renderOverview(ov) {
     { key: 'study_planner_enabled', label: 'Study Planner', sub: '12-hour AM/PM study reminders (5 min before)' },
     { key: 'ppt_maker_enabled', label: 'AI PPT Maker', sub: 'Editable PPTX generator (5–30 slides)' },
     { key: 'docs_maker_enabled', label: 'AI Docs Maker', sub: 'DOCX / PDF / TXT rich editor' },
+    { key: 'mindmap_enabled', label: 'AI Mind Map & Diagram Maker', sub: 'Interactive mind maps, UML, ER & flowcharts' },
+    { key: 'qpaper_enabled', label: 'AI Question Paper Generator', sub: 'Exam sets A/B/C, answer keys & PDF/DOCX' },
     { key: 'qa_convert_enabled', label: 'Q&A Convert to Document', sub: 'Plan-based DOCX/PDF conversion master switch' },
   ];
   const tList = $('quickToggles');
@@ -447,7 +449,7 @@ function renderUsers() {
       if (lim === 0) return `Off${tag}`;
       return `${used}/${lim}${tag}`;
     };
-    const studioSummary = `<div class="muted small">PPT ${fmtLim(u.ppt_used || 0, u.ppt_limit ?? 5, u.ppt_limit_override)} · Docs ${fmtLim(u.docs_used || 0, u.docs_limit ?? 10, u.docs_limit_override)} · Career ${fmtLim(u.career_used || 0, u.career_limit ?? 10, u.career_limit_override)}</div>`;
+    const studioSummary = `<div class="muted small">PPT ${fmtLim(u.ppt_used || 0, u.ppt_limit ?? 5, u.ppt_limit_override)} · Docs ${fmtLim(u.docs_used || 0, u.docs_limit ?? 10, u.docs_limit_override)} · Career ${fmtLim(u.career_used || 0, u.career_limit ?? 10, u.career_limit_override)} · Map ${fmtLim(u.mindmap_used || 0, u.mindmap_limit ?? 10, u.mindmap_limit_override)} · QPaper ${fmtLim(u.qpaper_used || 0, u.qpaper_limit ?? 10, u.qpaper_limit_override)}</div>`;
     tr.innerHTML = `
       <td><strong>${esc(u.name || 'Unnamed')}</strong><div class="muted small">${esc(u.email)} · ${esc(u.auth_provider)}</div></td>
       <td>${statusPill} ${onlinePill}</td>
@@ -520,6 +522,8 @@ function openDocConvertModal(u) {
     { id: 'ppt', key: 'ppt_limit_override', label: 'AI PPT Maker', defLabel: 'Global Default', used: u.ppt_used || 0, ov: u.ppt_limit_override, eff: u.ppt_limit, fb: 5 },
     { id: 'docs', key: 'docs_limit_override', label: 'AI Docs Maker', defLabel: 'Global Default', used: u.docs_used || 0, ov: u.docs_limit_override, eff: u.docs_limit, fb: 10 },
     { id: 'cr', key: 'career_limit_override', label: 'Career & Skill Advisor', defLabel: `Plan Default (${u.plan_slug})`, used: u.career_used || 0, ov: u.career_limit_override, eff: u.career_limit, fb: 10 },
+    { id: 'mm', key: 'mindmap_limit_override', label: 'AI Mind Map & Diagram (Daily)', defLabel: `Plan Default (${u.plan_slug})`, used: u.mindmap_used || 0, ov: u.mindmap_limit_override, eff: u.mindmap_limit, fb: 5 },
+    { id: 'qp', key: 'qpaper_limit_override', label: 'AI Question Paper (Daily)', defLabel: `Plan Default (${u.plan_slug})`, used: u.qpaper_used || 0, ov: u.qpaper_limit_override, eff: u.qpaper_limit, fb: 5 },
   ];
 
   const form = document.createElement('div');
@@ -676,6 +680,8 @@ function renderPlans() {
         <span class="pill accent">${p.daily_limit} chats / day</span>
         <span class="pill ${p.doc_convert_enabled && p.doc_convert_limit !== 0 ? 'good' : 'bad'}">Doc Convert: ${!p.doc_convert_enabled || p.doc_convert_limit === 0 ? 'Off' : (p.doc_convert_limit === -1 ? '∞ Unlimited' : p.doc_convert_limit + ' max')}</span>
         <span class="pill ${(p.career_limit ?? 10) !== 0 ? 'good' : 'bad'}">Career: ${(p.career_limit ?? 10) === -1 ? '∞ Unlimited' : ((p.career_limit ?? 10) === 0 ? 'Off' : (p.career_limit ?? 10) + ' max')}</span>
+        <span class="pill ${(p.mindmap_limit ?? 0) !== 0 ? 'good' : 'bad'}">Mind Map: ${(p.mindmap_limit ?? 0) === -1 ? '∞/day' : ((p.mindmap_limit ?? 0) === 0 ? 'Locked' : (p.mindmap_limit ?? 0) + '/day')}</span>
+        <span class="pill ${(p.qpaper_limit ?? 0) !== 0 ? 'good' : 'bad'}">QPaper: ${(p.qpaper_limit ?? 0) === -1 ? '∞/day' : ((p.qpaper_limit ?? 0) === 0 ? 'Locked' : (p.qpaper_limit ?? 0) + '/day')}</span>
       </div>
       <p class="muted small" style="margin:0">${esc(p.description)}</p>
       <div class="chip-wrap">${(p.features || []).map(f => `<span class="chip">${esc(f)}</span>`).join('')}</div>
@@ -715,6 +721,8 @@ function openPlanModal(plan = null) {
       <label>Daily Conversation Limit<input id="plLimit" type="number" min="0" value="${plan?.daily_limit ?? 100}"></label>
       <label>Q&amp;A Doc Conversion Limit (-1 = Unlimited, 0 = Off)<input id="plDocConvLimit" type="number" min="-1" value="${plan?.doc_convert_limit ?? 0}"></label>
       <label>Career Advisor Limit (-1 = Unlimited, 0 = Off)<input id="plCareerLimit" type="number" min="-1" value="${plan?.career_limit ?? 10}"></label>
+      <label>Mind Map Limit / Day (-1 = ∞, 0 = Locked)<input id="plMindmapLimit" type="number" min="-1" value="${plan?.mindmap_limit ?? 0}"></label>
+      <label>Question Paper Limit / Day (-1 = ∞, 0 = Locked)<input id="plQpaperLimit" type="number" min="-1" value="${plan?.qpaper_limit ?? 0}"></label>
     </div>
     <label class="switch-row">
       <span><strong>Allow Q&amp;A → DOCX/PDF Conversion</strong><br><small class="muted">Let users on this plan use "Convert to Document" (never restricts normal chat Q&amp;A).</small></span>
@@ -739,6 +747,8 @@ function openPlanModal(plan = null) {
         doc_convert_enabled: form.querySelector('#plDocConvEnabled').checked,
         doc_convert_limit: Number(form.querySelector('#plDocConvLimit').value ?? 0),
         career_limit: Number(form.querySelector('#plCareerLimit').value ?? 10),
+        mindmap_limit: Number(form.querySelector('#plMindmapLimit').value ?? 0),
+        qpaper_limit: Number(form.querySelector('#plQpaperLimit').value ?? 0),
         description: form.querySelector('#plDesc').value.trim(),
         features: form.querySelector('#plFeatures').value,
         active: form.querySelector('#plActive').checked,
@@ -902,6 +912,8 @@ function renderSettingsCheckboxesOnly() {
   if ($('setStudy')) $('setStudy').checked = !!S.settings.study_planner_enabled;
   if ($('setPpt')) $('setPpt').checked = S.settings.ppt_maker_enabled !== false;
   if ($('setDocs')) $('setDocs').checked = S.settings.docs_maker_enabled !== false;
+  if ($('setMindmap')) $('setMindmap').checked = S.settings.mindmap_enabled !== false;
+  if ($('setQpaper')) $('setQpaper').checked = S.settings.qpaper_enabled !== false;
   if ($('setQaConvert')) $('setQaConvert').checked = S.settings.qa_convert_enabled !== false;
   if ($('setRequirePolicies')) $('setRequirePolicies').checked = S.settings.require_policy_acceptance !== false;
 }
@@ -922,6 +934,8 @@ function renderSettingsForm() {
   if ($('setPptLimit')) $('setPptLimit').value = S.settings.ppt_default_limit ?? 5;
   if ($('setDocsLimit')) $('setDocsLimit').value = S.settings.docs_default_limit ?? 10;
   if ($('setCareerLimit')) $('setCareerLimit').value = S.settings.career_default_limit ?? 10;
+  if ($('setMindmapLimit')) $('setMindmapLimit').value = S.settings.mindmap_default_limit ?? 10;
+  if ($('setQpaperLimit')) $('setQpaperLimit').value = S.settings.qpaper_default_limit ?? 10;
   $('setBillingNotice').value = S.settings.billing_notice || '';
   $('setResumeInstr').value = S.settings.resume_instructions || '';
 }
@@ -938,11 +952,15 @@ $('settingsForm').onsubmit = async e => {
       study_planner_enabled: $('setStudy') ? $('setStudy').checked : true,
       ppt_maker_enabled: $('setPpt') ? $('setPpt').checked : true,
       docs_maker_enabled: $('setDocs') ? $('setDocs').checked : true,
+      mindmap_enabled: $('setMindmap') ? $('setMindmap').checked : true,
+      qpaper_enabled: $('setQpaper') ? $('setQpaper').checked : true,
       qa_convert_enabled: $('setQaConvert') ? $('setQaConvert').checked : true,
       default_daily_limit: Number($('setDailyLimit').value || 20),
       ppt_default_limit: $('setPptLimit') ? Number($('setPptLimit').value) : 5,
       docs_default_limit: $('setDocsLimit') ? Number($('setDocsLimit').value) : 10,
       career_default_limit: $('setCareerLimit') ? Number($('setCareerLimit').value) : 10,
+      mindmap_default_limit: $('setMindmapLimit') ? Number($('setMindmapLimit').value) : 10,
+      qpaper_default_limit: $('setQpaperLimit') ? Number($('setQpaperLimit').value) : 10,
       billing_notice: $('setBillingNotice').value.trim(),
       resume_instructions: $('setResumeInstr').value.trim(),
     });

@@ -240,6 +240,14 @@
             <input type="checkbox" id="setDocs">
           </label>
           <label class="switch-row">
+            <span><strong>AI Mind Map &amp; Diagram Maker</strong><br><small class="muted">Interactive mind maps, flowcharts, UML, ER &amp; architecture diagrams (PNG/SVG/PDF).</small></span>
+            <input type="checkbox" id="setMindmap">
+          </label>
+          <label class="switch-row">
+            <span><strong>AI Question Paper Generator</strong><br><small class="muted">Exam papers (Sets A/B/C), answer keys, solutions &amp; DOCX/PDF export.</small></span>
+            <input type="checkbox" id="setQpaper">
+          </label>
+          <label class="switch-row">
             <span><strong>Q&amp;A Convert to Document (Master Switch)</strong><br><small class="muted">Enable plan-based DOCX/PDF conversion for AI-generated Q&amp;A. Per-plan limits are configured under Billing &amp; Payments.</small></span>
             <input type="checkbox" id="setQaConvert">
           </label>
@@ -255,6 +263,12 @@
             </label>
             <label>Career &amp; Skill Advisor Default Limit (-1 = Unlimited, 0 = Off)
               <input type="number" id="setCareerLimit" min="-1" value="10" required>
+            </label>
+            <label>AI Mind Map Default Limit (-1 = Unlimited, 0 = Off)
+              <input type="number" id="setMindmapLimit" min="-1" value="10" required>
+            </label>
+            <label>AI Question Paper Default Limit (-1 = Unlimited, 0 = Off)
+              <input type="number" id="setQpaperLimit" min="-1" value="10" required>
             </label>
           </div>
           <label>Billing Page Notice
@@ -346,6 +360,6 @@
 <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
